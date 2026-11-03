@@ -3340,3 +3340,24 @@ def _get_device_registry(hass: HomeAssistant):
     from homeassistant.helpers import device_registry as _dr
 
     return _dr.async_get(hass)
+
+
+# Local fix (not upstream). A failed session setup leaves BlueZ with the incomplete
+# services list from that connection, and every retry reuses it, so the scale only
+# connects again after it has been out of range long enough to be forgotten.
+# Clearing the cache makes the next advertisement start a fresh service discovery.
+# Remove when renpho-escs20m clears the cache itself.
+from bleak_retry_connector import clear_cache as _local_clear_cache
+from renpho_escs20m.scale import GattScale as _LocalGattScale
+
+_local_register_setup_failure = _LocalGattScale._register_setup_failure
+
+
+def _register_setup_failure_and_clear_cache(self, reason: str) -> None:
+    _local_register_setup_failure(self, reason)
+    _LOGGER_LOCAL_FIX.debug("Clearing the services cache of %s after a failed setup", self.address)
+    asyncio.get_running_loop().create_task(_local_clear_cache(self.address))
+
+
+_LOGGER_LOCAL_FIX = logging.getLogger(__name__)
+_LocalGattScale._register_setup_failure = _register_setup_failure_and_clear_cache
