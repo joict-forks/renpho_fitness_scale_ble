@@ -3356,7 +3356,43 @@ _local_register_setup_failure = _LocalGattScale._register_setup_failure
 def _register_setup_failure_and_clear_cache(self, reason: str) -> None:
     _local_register_setup_failure(self, reason)
     _LOGGER_LOCAL_FIX.debug("Clearing the services cache of %s after a failed setup", self.address)
-    asyncio.get_running_loop().create_task(_local_clear_cache(self.address))
+    asyncio.get_running_loop().create_task(_local_forget_device(self.address))
+
+
+async def _local_forget_device(address: str) -> None:
+    # clear_cache only asks BlueZ to remove the device when bleak had cached its
+    # services. A bad list that lives only in BlueZ survives that, so remove the
+    # device from BlueZ in any case; the next advertisement adds it back fresh.
+    if await _local_clear_cache(address):
+        return
+    from bleak.backends.bluezdbus import defs
+    from bleak_retry_connector.bluez import (
+        _get_possible_paths,
+        adapter_path_from_device_path,
+        address_to_bluez_path,
+        get_global_bluez_manager_with_timeout,
+    )
+    from dbus_fast.message import Message
+
+    manager = await get_global_bluez_manager_with_timeout()
+    if manager is None:
+        _LOGGER_LOCAL_FIX.warning("Could not remove %s from BlueZ: no manager", address)
+        return
+    removed = []
+    for path in _get_possible_paths(address_to_bluez_path(address)):
+        if path in manager._properties:
+            await manager._bus.send(
+                Message(
+                    destination=defs.BLUEZ_SERVICE,
+                    path=adapter_path_from_device_path(path),
+                    interface=defs.ADAPTER_INTERFACE,
+                    member="RemoveDevice",
+                    signature="o",
+                    body=[path],
+                )
+            )
+            removed.append(path)
+    _LOGGER_LOCAL_FIX.warning("Removed %s from BlueZ after a failed setup: %s", address, removed)
 
 
 _LOGGER_LOCAL_FIX = logging.getLogger(__name__)
