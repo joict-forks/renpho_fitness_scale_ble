@@ -1,0 +1,14 @@
+# Managed by fork-keeper. Schema: https://github.com/jorisdejosselin/fork-keeper/blob/main/schema/fork.schema.json
+upstream: ronnnnnnnnnnnnn/renpho_fitness_scale_ble
+why: >-
+  After a failed setup the scale stays stuck: Home Assistant keeps a stale BLE
+  services cache and BlueZ keeps the device, so it never connects again until
+  a restart. Our patches clear both after a failed setup.
+patches:
+  - file: 0001-clear-ble-cache-after-failed-setup.patch
+    why: Clear the BLE services cache after a failed scale setup.
+  - file: 0002-remove-scale-from-bluez-after-failed-setup.patch
+    why: Remove the scale from BlueZ after a failed setup, so the next attempt starts clean.
+consumers:
+  - where: home2673923/automation:argocd/home-assistant.yaml
+    what: release zip, unpacked into /config/custom_components by an init container
